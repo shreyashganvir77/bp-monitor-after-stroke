@@ -95,6 +95,11 @@ export default async function handler(req, res) {
 
     const data = await load();
     if (body.action === 'add') data.readings.push(cleanReading(body.reading || {}));
+    else if (body.action === 'edit') {
+      const i = data.readings.findIndex(r => r.id === body.id);
+      if (i < 0) return res.status(404).json({ error: 'Reading not found. Refresh the page.' });
+      data.readings[i] = { ...cleanReading(body.reading || {}), id: body.id };
+    }
     else if (body.action === 'delete') data.readings = data.readings.filter(r => r.id !== body.id);
     else if (body.action === 'settings') data.settings = cleanSettings(body.settings || {});
     else return res.status(400).json({ error: 'Unknown action' });

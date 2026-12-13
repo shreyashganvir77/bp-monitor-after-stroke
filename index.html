@@ -94,7 +94,7 @@
   </section>
 
   <section class="card no-print edit-only">
-    <h2>Add a reading</h2>
+    <h2 id="formTitle">Add a reading</h2>
     <form id="form" autocomplete="off">
       <div class="grid">
         <div><label for="sys">Systolic (top)</label><input class="big" id="sys" type="number" inputmode="numeric" min="50" max="300" required placeholder="120"></div>
@@ -113,7 +113,8 @@
         <input id="notes" type="text" placeholder="e.g. after morning medicine, mild headache">
       </div>
       <div class="alert" id="alert"></div>
-      <div style="margin-top:12px"><button class="primary" type="submit">Save reading</button></div>
+      <div style="margin-top:12px"><button class="primary" type="submit" id="btnSubmit">Save reading</button></div>
+      <div style="margin-top:8px; display:none" id="cancelWrap"><button type="button" id="btnCancelEdit" style="width:100%">Cancel editing</button></div>
     </form>
   </section>
 
@@ -324,7 +325,7 @@ function renderTable(list) {
     const ap = [r.arm, r.pos].filter(Boolean).join(' · ') || '–';
     return `<tr><td>${esc(fmt(ms(r)))}</td><td class="num">${r.sys}/${r.dia}</td><td class="num">${r.pulse || '–'}</td>
       <td><span class="pill ${s.cls}">${s.label}</span></td><td>${esc(ap)}</td><td>${esc(r.notes)}</td>
-      <td class="no-print edit-only"><button class="small" data-del="${esc(r.id)}">Delete</button></td></tr>`;
+      <td class="no-print edit-only" style="white-space:nowrap"><button class="small" data-edit="${esc(r.id)}">Edit</button> <button class="small" data-del="${esc(r.id)}">Delete</button></td></tr>`;
   }).join('') : `<tr><td colspan="7" class="muted">${loaded ? 'No readings yet.' : 'Loading…'}</td></tr>`;
 }
 
@@ -342,7 +343,24 @@ function render() {
 }
 
 // --- Form ---
+let editingId = null;
+function setEditing(r) {
+  editingId = r ? r.id : null;
+  $('formTitle').textContent = r ? `Edit reading from ${fmt(ms(r))}` : 'Add a reading';
+  $('btnSubmit').textContent = r ? 'Update reading' : 'Save reading';
+  $('cancelWrap').style.display = r ? 'block' : 'none';
+}
+function startEdit(r) {
+  setEditing(r);
+  $('alert').style.display = 'none';
+  $('sys').value = r.sys; $('dia').value = r.dia; $('pulse').value = r.pulse || '';
+  $('time').value = r.time; $('notes').value = r.notes || '';
+  if (r.arm) $('arm').value = r.arm;
+  if (r.pos) $('pos').value = r.pos;
+  $('formTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 function resetForm() {
+  setEditing(null);
   $('form').reset();
   $('time').value = toLocalInput(new Date());
   const last = [...readings].sort((a, b) => ms(b) - ms(a))[0];
@@ -356,7 +374,8 @@ $('form').addEventListener('submit', async e => {
               arm: $('arm').value, pos: $('pos').value, notes: $('notes').value.trim() };
   if (r.dia >= r.sys) { alert('Diastolic (bottom number) should be lower than systolic (top number). Please check.'); return; }
   const btn = e.submitter; if (btn) btn.disabled = true;
-  const ok = await change({ action: 'add', reading: r });
+  const wasEdit = !!editingId;
+  const ok = await change(editingId ? { action: 'edit', id: editingId, reading: r } : { action: 'add', reading: r });
   if (btn) btn.disabled = false;
   if (!ok) return;
   const s = status(r), a = $('alert');
@@ -364,11 +383,15 @@ $('form').addEventListener('submit', async e => {
   else if (s.label === 'Low') { a.className = 'alert s-low'; a.textContent = `${r.sys}/${r.dia} is below the lower limit. Watch for dizziness or weakness and let the doctor know.`; }
   else if (s.label === 'Above target') { a.className = 'alert s-warn'; a.textContent = `Saved. ${r.sys}/${r.dia} is above the target. Note it for the doctor.`; }
   else { a.className = 'alert s-ok'; a.textContent = `Saved. ${r.sys}/${r.dia} is in the target range.`; }
+  if (wasEdit) { a.className = 'alert s-ok'; a.textContent = `Updated: ${fmt(ms(r))} · ${r.sys}/${r.dia}.`; }
   a.style.display = 'block';
   resetForm();
 });
 
+$('btnCancelEdit').onclick = () => { resetForm(); $('alert').style.display = 'none'; };
 $('rows').addEventListener('click', e => {
+  const editId = e.target.dataset.edit;
+  if (editId) { const r = readings.find(x => x.id === editId); if (r) startEdit(r); return; }
   const id = e.target.dataset.del;
   if (id && confirm('Delete this reading?')) change({ action: 'delete', id });
 });
