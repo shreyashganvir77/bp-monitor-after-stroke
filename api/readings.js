@@ -17,10 +17,21 @@ const SEED = [
   ['2026-12-13T13:00', 135, 94],
 ].map(([time, sys, dia], i) => ({ id: `seed${i}`, time, sys, dia, pulse: null, arm: '', pos: '', notes: '' }));
 
+// Vercel may add a custom prefix to the Upstash variables (e.g. STORAGE_KV_REST_API_URL), so match by suffix.
+const findEnv = suffixes => {
+  for (const s of suffixes) {
+    const k = Object.keys(process.env).find(k => k === s || k.endsWith('_' + s));
+    if (k && process.env[k]) return process.env[k];
+  }
+};
+
 async function redis(command) {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) throw new Error('Storage is not connected. Add Upstash Redis to this project in Vercel → Storage, then redeploy.');
+  const url = findEnv(['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL', 'REDIS_REST_URL']);
+  const token = findEnv(['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN', 'REDIS_REST_TOKEN']);
+  if (!url || !token) {
+    const seen = Object.keys(process.env).filter(k => /KV|REDIS|UPSTASH/.test(k)).join(', ') || 'none';
+    throw new Error(`Storage is not connected (database settings found: ${seen}). In Vercel open Storage, connect Upstash Redis to this project for Production, then Redeploy.`);
+  }
   const r = await fetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
