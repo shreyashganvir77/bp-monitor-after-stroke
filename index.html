@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BP Monitor</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
+    --accent: #2563eb; --ok: #15803d; --okbg: #e8f6ec; --warn: #b45309; --warnbg: #fdf3e3;
+    --bad: #b91c1c; --badbg: #fde8e8; --low: #6d28d9; --lowbg: #f1ebfd;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.35rem; margin: 4px 0 2px; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .sub { color: var(--muted); font-size: .9rem; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+  .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  label { display: block; font-size: .82rem; color: var(--muted); margin-bottom: 4px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  input.big { font-size: 1.4rem; font-weight: 600; text-align: center; }
+  button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; width: 100%; padding: 13px; font-size: 1.05rem; }
+  button.small { padding: 4px 8px; font-size: .8rem; color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .due { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .due strong { font-size: 1.2rem; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+  .s-ok { color: var(--ok); background: var(--okbg); }
+  .s-warn { color: var(--warn); background: var(--warnbg); }
+  .s-bad { color: var(--bad); background: var(--badbg); }
+  .s-low { color: var(--low); background: var(--lowbg); }
+  .alert { padding: 12px; border-radius: 8px; margin-top: 10px; font-weight: 600; display: none; }
+  .stats { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .stat .v { font-size: 1.3rem; font-weight: 700; }
+  .stat .l { font-size: .8rem; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .8rem; }
+  td.num { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  .tablewrap { overflow-x: auto; }
+  svg { width: 100%; height: auto; display: block; }
+  .legend { display: flex; gap: 14px; font-size: .82rem; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  details summary { cursor: pointer; font-weight: 600; }
+  .muted { color: var(--muted); font-size: .85rem; }
+  .print-only { display: none; }
+  @media print {
+    body { background: #fff; font-size: 12px; }
+    main { max-width: none; padding: 0; }
+    .no-print { display: none !important; }
+    .print-only { display: block; }
+    .card { border: none; padding: 0; margin-bottom: 14px; break-inside: avoid; }
+    .tablewrap { overflow: visible; }
+    tr { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Blood Pressure Log</h1>
+    <div class="sub" id="patientLine">Readings every 2 hours after hospital discharge</div>
+  </header>
+
+  <!-- Print header -->
+  <div class="print-only card">
+    <div id="printHeader"></div>
+  </div>
+
+  <section class="card no-print">
+    <div class="due">
+      <div>
+        <div class="muted">Next reading due</div>
+        <strong id="dueText">No readings yet</strong>
+      </div>
+      <span class="pill" id="dueBadge"></span>
+    </div>
+  </section>
+
+  <section class="card no-print">
+    <h2>Add a reading</h2>
+    <form id="form" autocomplete="off">
+      <div class="grid">
+        <div><label for="sys">Systolic (top)</label><input class="big" id="sys" type="number" inputmode="numeric" min="50" max="300" required placeholder="120"></div>
+        <div><label for="dia">Diastolic (bottom)</label><input class="big" id="dia" type="number" inputmode="numeric" min="30" max="200" required placeholder="80"></div>
+        <div><label for="pulse">Pulse</label><input class="big" id="pulse" type="number" inputmode="numeric" min="20" max="250" placeholder="72"></div>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <div><label for="time">Date &amp; time</label><input id="time" type="datetime-local" required></div>
+        <div><label for="arm">Arm</label>
+          <select id="arm"><option>Left</option><option>Right</option></select></div>
+        <div><label for="pos">Position</label>
+          <select id="pos"><option>Sitting</option><option>Lying</option><option>Standing</option></select></div>
+      </div>
+      <div style="margin-top:10px">
+        <label for="notes">Notes (symptoms, medicine taken, etc.)</label>
+        <input id="notes" type="text" placeholder="e.g. after morning medicine, mild headache">
+      </div>
+      <div class="alert" id="alert"></div>
+      <div style="margin-top:12px"><button class="primary" type="submit">Save reading</button></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Summary</h2>
+    <div class="row no-print" style="margin-bottom:10px">
+      <select id="range" style="width:auto">
+        <option value="24">Last 24 hours</option>
+        <option value="72">Last 3 days</option>
+        <option value="168" selected>Last 7 days</option>
+        <option value="720">Last 30 days</option>
+        <option value="0">All readings</option>
+      </select>
+    </div>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section class="card">
+    <h2>Trend</h2>
+    <div id="chart"></div>
+    <div class="legend">
+      <span><i style="background:#dc2626"></i>Systolic</span>
+      <span><i style="background:#2563eb"></i>Diastolic</span>
+      <span><i style="background:#9ca3af"></i>Pulse</span>
+      <span><i style="background:#bbf7d0;height:10px"></i>Target zone</span>
+    </div>
+  </section>
+
+  <section class="card no-print">
+    <h2>Share with doctor</h2>
+    <div class="row">
+      <button id="btnPrint">Print / Save as PDF</button>
+      <button id="btnCopy">Copy text (WhatsApp / SMS)</button>
+      <button id="btnCsv">Download Excel (CSV)</button>
+    </div>
+    <p class="muted">Use <b>Print / Save as PDF</b> and choose "Save as PDF" to get a clean report you can send or print. It uses the time range selected above.</p>
+  </section>
+
+  <section class="card">
+    <h2>Readings</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Date / time</th><th>BP</th><th>Pulse</th><th>Status</th><th>Arm / position</th><th>Notes</th><th class="no-print"></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card no-print">
+    <details>
+      <summary>Settings &amp; backup</summary>
+      <div class="grid" style="margin-top:12px">
+        <div><label for="pName">Patient name</label><input id="pName" type="text"></div>
+        <div><label for="docName">Doctor</label><input id="docName" type="text"></div>
+        <div><label for="interval">Reading every (hours)</label><input id="interval" type="number" min="0.5" step="0.5"></div>
+      </div>
+      <p class="muted" style="margin:12px 0 6px">Target range — <b>enter what the doctor told you</b>. Readings outside it are flagged.</p>
+      <div class="grid">
+        <div><label for="sysMax">Systolic upper target</label><input id="sysMax" type="number"></div>
+        <div><label for="diaMax">Diastolic upper target</label><input id="diaMax" type="number"></div>
+        <div><label for="sysMin">Systolic lower limit</label><input id="sysMin" type="number"></div>
+        <div><label for="diaMin">Diastolic lower limit</label><input id="diaMin" type="number"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="btnSaveSettings">Save settings</button>
+        <button id="btnBackup">Download backup</button>
+        <label class="row" style="margin:0"><button type="button" onclick="document.getElementById('restore').click()">Restore backup</button></label>
+        <input id="restore" type="file" accept=".json" hidden>
+      </div>
+      <p class="muted">Readings are saved only on this device, in this browser. Download a backup now and then so nothing is lost.</p>
+    </details>
+  </section>
+
+  <p class="muted">This log is a tool for recording readings. It does not give medical advice. If a reading is very high or there are stroke warning signs (face drooping, arm weakness, speech difficulty, sudden severe headache, confusion), call emergency services right away.</p>
+</main>
+
+<script>
+const KEY = 'bpLog.readings', SKEY = 'bpLog.settings';
+const DEFAULTS = { name: '', doctor: '', interval: 2, sysMax: 140, diaMax: 90, sysMin: 90, diaMin: 60 };
+const $ = id => document.getElementById(id);
+
+let readings = JSON.parse(localStorage.getItem(KEY) || '[]');
+let settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(SKEY) || '{}'));
+
+const save = () => localStorage.setItem(KEY, JSON.stringify(readings));
+const pad = n => String(n).padStart(2, '0');
+const toLocalInput = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmt = t => new Date(t).toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function status(r) {
+  if (r.sys >= 180 || r.dia >= 120) return { cls: 's-bad', label: 'Very high' };
+  if (r.sys > settings.sysMax || r.dia > settings.diaMax) return { cls: 's-warn', label: 'Above target' };
+  if (r.sys < settings.sysMin || r.dia < settings.diaMin) return { cls: 's-low', label: 'Low' };
+  return { cls: 's-ok', label: 'In target' };
+}
+
+function inRange() {
+  const h = +$('range').value;
+  const sorted = [...readings].sort((a, b) => a.time - b.time);
+  if (!h) return sorted;
+  const from = Date.now() - h * 3600e3;
+  return sorted.filter(r => r.time >= from);
+}
+
+function renderDue() {
+  if (!readings.length) { $('dueText').textContent = 'Take the first reading'; $('dueBadge').textContent = ''; return; }
+  const last = Math.max(...readings.map(r => r.time));
+  const due = last + settings.interval * 3600e3;
+  const diff = due - Date.now();
+  const mins = Math.round(Math.abs(diff) / 60000);
+  const hm = mins >= 60 ? `${Math.floor(mins/60)} h ${mins%60} min` : `${mins} min`;
+  $('dueText').textContent = new Date(due).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const b = $('dueBadge');
+  if (diff > 0) { b.textContent = `in ${hm}`; b.className = 'pill s-ok'; }
+  else { b.textContent = `overdue by ${hm}`; b.className = 'pill s-bad'; }
+}
+
+function renderStats(list) {
+  if (!list.length) { $('stats').innerHTML = '<div class="muted">No readings in this range.</div>'; return; }
+  const avg = k => Math.round(list.reduce((s, r) => s + (r[k] || 0), 0) / list.filter(r => r[k]).length || 0);
+  const maxS = list.reduce((a, b) => b.sys > a.sys ? b : a);
+  const minS = list.reduce((a, b) => b.sys < a.sys ? b : a);
+  const inT = list.filter(r => status(r).label === 'In target').length;
+  const pulses = list.filter(r => r.pulse).length;
+  $('stats').innerHTML = `
+    <div class="stat"><div class="v">${avg('sys')}/${avg('dia')}</div><div class="l">Average BP</div></div>
+    <div class="stat"><div class="v">${pulses ? avg('pulse') : '–'}</div><div class="l">Average pulse</div></div>
+    <div class="stat"><div class="v">${maxS.sys}/${maxS.dia}</div><div class="l">Highest · ${fmt(maxS.time)}</div></div>
+    <div class="stat"><div class="v">${minS.sys}/${minS.dia}</div><div class="l">Lowest · ${fmt(minS.time)}</div></div>
+    <div class="stat"><div class="v">${inT}/${list.length}</div><div class="l">Readings in target</div></div>`;
+}
+
+function renderChart(list) {
+  if (list.length < 2) { $('chart').innerHTML = '<div class="muted">The chart appears after 2 readings.</div>'; return; }
+  const W = 800, H = 300, L = 40, R = 10, T = 10, B = 30;
+  const t0 = list[0].time, t1 = list[list.length - 1].time || t0 + 1;
+  const vals = list.flatMap(r => [r.sys, r.dia, r.pulse].filter(Boolean));
+  const lo = Math.min(40, ...vals) - 5, hi = Math.max(200, ...vals) + 5;
+  const x = t => L + (t - t0) / Math.max(t1 - t0, 1) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let g = '';
+  // target band (diastolic min .. systolic max)
+  g += `<rect x="${L}" y="${y(settings.sysMax)}" width="${W-L-R}" height="${y(settings.diaMin)-y(settings.sysMax)}" fill="#dcfce7"/>`;
+  for (let v = Math.ceil(lo/20)*20; v <= hi; v += 20)
+    g += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e7eb"/><text x="${L-6}" y="${y(v)+4}" font-size="11" text-anchor="end" fill="#6b7280">${v}</text>`;
+  const ticks = Math.min(6, list.length);
+  for (let i = 0; i < ticks; i++) {
+    const t = t0 + (t1 - t0) * i / Math.max(ticks - 1, 1);
+    g += `<text x="${x(t)}" y="${H-8}" font-size="11" text-anchor="middle" fill="#6b7280">${esc(fmt(t))}</text>`;
+  }
+  const line = (k, c, w) => {
+    const pts = list.filter(r => r[k]);
+    if (!pts.length) return '';
+    return `<polyline fill="none" stroke="${c}" stroke-width="${w}" points="${pts.map(r => `${x(r.time)},${y(r[k])}`).join(' ')}"/>` +
+      pts.map(r => `<circle cx="${x(r.time)}" cy="${y(r[k])}" r="3" fill="${c}"><title>${fmt(r.time)}: ${r[k]}</title></circle>`).join('');
+  };
+  g += line('pulse', '#9ca3af', 1.5) + line('dia', '#2563eb', 2) + line('sys', '#dc2626', 2);
+  $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Blood pressure trend">${g}</svg>`;
+}
+
+function renderTable(list) {
+  const rows = [...list].reverse();
+  $('rows').innerHTML = rows.length ? rows.map(r => {
+    const s = status(r);
+    return `<tr><td>${esc(fmt(r.time))}</td><td class="num">${r.sys}/${r.dia}</td><td class="num">${r.pulse || '–'}</td>
+      <td><span class="pill ${s.cls}">${s.label}</span></td><td>${esc(r.arm)} · ${esc(r.pos)}</td><td>${esc(r.notes)}</td>
+      <td class="no-print"><button class="small" data-del="${r.id}">Delete</button></td></tr>`;
+  }).join('') : '<tr><td colspan="7" class="muted">No readings yet.</td></tr>';
+}
+
+function renderHeader() {
+  const who = [settings.name && `Patient: ${settings.name}`, settings.doctor && `Doctor: ${settings.doctor}`].filter(Boolean).join(' · ');
+  $('patientLine').textContent = who || `Readings every ${settings.interval} hours after hospital discharge`;
+  const rangeTxt = $('range').selectedOptions[0].text;
+  $('printHeader').innerHTML = `<h2 style="margin:0">Blood Pressure Report</h2>
+    <div>${esc(who)}</div><div>Period: ${esc(rangeTxt)} · Generated ${esc(new Date().toLocaleString())}</div>
+    <div>Target: below ${settings.sysMax}/${settings.diaMax}, above ${settings.sysMin}/${settings.diaMin}</div>`;
+}
+
+function render() {
+  const list = inRange();
+  renderHeader(); renderDue(); renderStats(list); renderChart(list); renderTable(list);
+}
+
+// --- Form ---
+function resetForm() {
+  $('form').reset();
+  $('time').value = toLocalInput(new Date());
+  const last = [...readings].sort((a, b) => b.time - a.time)[0];
+  if (last) { $('arm').value = last.arm; $('pos').value = last.pos; }
+}
+
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const r = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    time: new Date($('time').value).getTime(),
+    sys: +$('sys').value, dia: +$('dia').value, pulse: +$('pulse').value || null,
+    arm: $('arm').value, pos: $('pos').value, notes: $('notes').value.trim()
+  };
+  if (r.dia >= r.sys) { alert('Diastolic (bottom number) should be lower than systolic (top number). Please check.'); return; }
+  readings.push(r); save();
+  const s = status(r), a = $('alert');
+  if (s.label === 'Very high') { a.className = 'alert s-bad'; a.textContent = `⚠ ${r.sys}/${r.dia} is very high. Re-check after 5 minutes of rest. If it stays this high or there are any symptoms, contact the doctor / emergency services now.`; }
+  else if (s.label === 'Low') { a.className = 'alert s-low'; a.textContent = `${r.sys}/${r.dia} is below the lower limit. Watch for dizziness or weakness and let the doctor know.`; }
+  else if (s.label === 'Above target') { a.className = 'alert s-warn'; a.textContent = `Saved. ${r.sys}/${r.dia} is above the target. Note it for the doctor.`; }
+  else { a.className = 'alert s-ok'; a.textContent = `Saved. ${r.sys}/${r.dia} is in the target range.`; }
+  a.style.display = 'block';
+  resetForm(); render();
+});
+
+$('rows').addEventListener('click', e => {
+  const id = e.target.dataset.del;
+  if (id && confirm('Delete this reading?')) { readings = readings.filter(r => r.id !== id); save(); render(); }
+});
+$('range').addEventListener('change', render);
+
+// --- Sharing ---
+$('btnPrint').onclick = () => { renderHeader(); window.print(); };
+
+$('btnCopy').onclick = async () => {
+  const list = inRange();
+  const head = [`BP readings${settings.name ? ' – ' + settings.name : ''} (${$('range').selectedOptions[0].text})`];
+  const lines = list.map(r => `${fmt(r.time)}: ${r.sys}/${r.dia}${r.pulse ? ', pulse ' + r.pulse : ''}${r.notes ? ' – ' + r.notes : ''}`);
+  const text = head.concat(lines).join('\n');
+  try { await navigator.clipboard.writeText(text); alert('Copied. Paste it into WhatsApp, SMS or email.'); }
+  catch { prompt('Copy this text:', text); }
+};
+
+function download(name, content, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+const today = () => new Date().toISOString().slice(0, 10);
+
+$('btnCsv').onclick = () => {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Date', 'Time', 'Systolic', 'Diastolic', 'Pulse', 'Status', 'Arm', 'Position', 'Notes']]
+    .concat(inRange().map(r => { const d = new Date(r.time);
+      return [d.toLocaleDateString(), d.toLocaleTimeString(), r.sys, r.dia, r.pulse || '', status(r).label, r.arm, r.pos, r.notes]; }));
+  download(`bp-readings-${today()}.csv`, rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
+};
+
+// --- Settings & backup ---
+const FIELDS = { pName: 'name', docName: 'doctor', interval: 'interval', sysMax: 'sysMax', diaMax: 'diaMax', sysMin: 'sysMin', diaMin: 'diaMin' };
+for (const [id, k] of Object.entries(FIELDS)) $(id).value = settings[k];
+$('btnSaveSettings').onclick = () => {
+  for (const [id, k] of Object.entries(FIELDS)) settings[k] = $(id).type === 'number' ? (+$(id).value || DEFAULTS[k]) : $(id).value.trim();
+  localStorage.setItem(SKEY, JSON.stringify(settings)); render(); alert('Settings saved.');
+};
+$('btnBackup').onclick = () => download(`bp-backup-${today()}.json`, JSON.stringify({ settings, readings }, null, 1), 'application/json');
+$('restore').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data.readings)) throw 0;
+    if (!confirm(`Restore ${data.readings.length} readings? Current readings on this device will be replaced.`)) return;
+    readings = data.readings; settings = Object.assign({}, DEFAULTS, data.settings);
+    save(); localStorage.setItem(SKEY, JSON.stringify(settings));
+    for (const [id, k] of Object.entries(FIELDS)) $(id).value = settings[k];
+    render();
+  } catch { alert('That file is not a valid backup.'); }
+  e.target.value = '';
+};
+
+resetForm(); render();
+setInterval(renderDue, 30000);
+</script>
+</body>
+</html>
